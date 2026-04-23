@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SlideFlat — スライド補正アプリ</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;800&family=Noto+Sans+JP:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0c0c0f;
+    --surface: #141418;
+    --border: #2a2a35;
+    --accent: #e8ff47;
+    --accent2: #47c8ff;
+    --text: #f0f0f5;
+    --muted: #6b6b80;
+    --success: #5cff9d;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans JP', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1.4rem;
+    letter-spacing: -0.02em;
+  }
+  .logo span { color: var(--accent); }
+  .tagline { font-size: 0.75rem; color: var(--muted); font-weight: 300; }
+  .badge {
+    margin-left: auto;
+    background: var(--border);
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 0.7rem;
+    color: var(--muted);
+    font-family: 'Syne', sans-serif;
+    letter-spacing: 0.06em;
+  }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: hidden;
+  }
+
+  .panel {
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .panel-left { border-right: 1px solid var(--border); }
+
+  .panel-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 600;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .step-indicator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .step {
+    padding: 3px 10px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    transition: all 0.2s;
+  }
+  .step.active { border-color: var(--accent); color: var(--accent); }
+  .step.done { border-color: var(--success); color: var(--success); background: rgba(92,255,157,0.08); }
+
+  .canvas-wrapper {
+    flex: 1;
+    background: var(--surface);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #upload-area {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: background 0.2s;
+    z-index: 10;
+  }
+  #upload-area:hover { background: rgba(232,255,71,0.03); }
+  #upload-area.drag-over { background: rgba(232,255,71,0.07); border: 2px dashed var(--accent); }
+  .upload-icon { font-size: 2.5rem; }
+  .upload-text { text-align: center; font-size: 0.82rem; color: var(--muted); line-height: 1.7; }
+  .upload-text strong { color: var(--text); display: block; margin-bottom: 4px; }
+  #upload-area input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  #source-canvas-container {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  #source-canvas-container.visible { display: flex; }
+
+  #source-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    cursor: crosshair;
+  }
+
+  /* Corner handles */
+  .corner-handle {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    background: var(--accent);
+    border-radius: 50%;
+    border: 2px solid #000;
+    cursor: grab;
+    transform: translate(-50%, -50%);
+    display: none;
+    z-index: 20;
+    box-shadow: 0 0 0 3px rgba(232,255,71,0.3);
+    transition: box-shadow 0.15s;
+  }
+  .corner-handle.visible { display: block; }
+  .corner-handle:hover, .corner-handle.dragging {
+    box-shadow: 0 0 0 6px rgba(232,255,71,0.4);
+    cursor: grabbing;
+  }
+
+  /* Detection candidates */
+  .detect-candidate {
+    position: absolute;
+    border: 2px dashed rgba(71, 200, 255, 0.7);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: none;
+    z-index: 15;
+  }
+  .detect-candidate.visible { display: block; }
+  .detect-candidate:hover, .detect-candidate.selected {
+    border-color: var(--accent2);
+    background: rgba(71, 200, 255, 0.08);
+  }
+  .detect-candidate.selected { border-color: var(--accent); background: rgba(232,255,71,0.06); }
+  .candidate-label {
+    position: absolute;
+    top: -22px;
+    left: 0;
+    font-size: 0.65rem;
+    font-family: 'Syne', sans-serif;
+    letter-spacing: 0.06em;
+    color: var(--accent2);
+    background: var(--bg);
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .detect-candidate.selected .candidate-label { color: var(--accent); }
+
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--muted); background: rgba(255,255,255,0.04); }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 500;
+  }
+  .btn-primary:hover:not(:disabled) { background: #f5ff6e; }
+  .btn-success {
+    background: rgba(92,255,157,0.12);
+    border-color: var(--success);
+    color: var(--success);
+  }
+  .btn-success:hover:not(:disabled) { background: rgba(92,255,157,0.2); }
+
+  .hint-box {
+    background: rgba(232,255,71,0.05);
+    border: 1px solid rgba(232,255,71,0.15);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  .hint-box strong { color: var(--text); }
+
+  /* Right panel */
+  .ratio-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .ratio-btn {
+    padding: 3px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.72rem;
+    cursor: pointer;
+    font-family: 'Syne', sans-serif;
+    transition: all 0.15s;
+  }
+  .ratio-btn:hover { border-color: var(--muted); color: var(--text); }
+  .ratio-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  #output-canvas-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .output-placeholder {
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--muted);
+    line-height: 1.8;
+  }
+  .output-placeholder .big { font-size: 2.5rem; margin-bottom: 8px; }
+
+  #output-canvas { display: none; max-width: 100%; max-height: 100%; border-radius: 6px; }
+  #output-canvas.visible { display: block; }
+
+  .quality-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .quality-row input[type=range] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+  #quality-val { color: var(--accent); font-family: 'Syne', sans-serif; min-width: 30px; }
+
+  #detect-status {
+    font-size: 0.72rem;
+    color: var(--accent2);
+    font-style: italic;
+    min-height: 1.2em;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">Slide<span>Flat</span></div>
+    <div class="tagline">斜め撮影スライド補正ツール</div>
+  </div>
+  <div class="badge">PERSPECTIVE CORRECTOR</div>
+</header>
+
+<main>
+  <!-- LEFT: Source image -->
+  <div class="panel panel-left">
+    <div class="panel-title">元画像 — コーナーを指定</div>
+
+    <div class="step-indicator">
+      <span class="step active" id="step1">① 画像を読込</span>
+      <span>→</span>
+      <span class="step" id="step2">② 4隅を確認・調整</span>
+      <span>→</span>
+      <span class="step" id="step3">③ 補正実行</span>
+    </div>
+
+    <div class="canvas-wrapper" id="source-wrapper">
+      <div id="upload-area">
+        <div class="upload-icon">🖼</div>
+        <div class="upload-text">
+          <strong>クリックまたはドラッグ＆ドロップ</strong>
+          スライドを撮影した写真を選択<br>
+          <span style="font-size:0.75em">JPG / PNG / WebP 対応</span>
+        </div>
+        <input type="file" id="file-input" accept="image/*">
+      </div>
+      <div id="source-canvas-container">
+        <canvas id="source-canvas"></canvas>
+        <!-- detection candidates (rect overlays) -->
+        <div class="detect-candidate" id="cand-0"><span class="candidate-label">候補 1</span></div>
+        <div class="detect-candidate" id="cand-1"><span class="candidate-label">候補 2</span></div>
+        <div class="detect-candidate" id="cand-2"><span class="candidate-label">候補 3</span></div>
+        <!-- corner handles -->
+        <div class="corner-handle" id="handle-tl" data-index="0"></div>
+        <div class="corner-handle" id="handle-tr" data-index="1"></div>
+        <div class="corner-handle" id="handle-br" data-index="2"></div>
+        <div class="corner-handle" id="handle-bl" data-index="3"></div>
+      </div>
+    </div>
+
+    <div id="detect-status"></div>
+
+    <div class="hint-box">
+      📌 <strong>使い方：</strong> 画像を読み込むと自動でスライド候補を検出します。候補枠をクリックして選択するか、黄色いハンドルを手動で調整してください。
+    </div>
+
+    <div class="controls">
+      <button class="btn" id="reset-btn" disabled>↺ リセット</button>
+      <button class="btn" id="detect-btn" disabled>🔍 再検出</button>
+      <button class="btn btn-primary" id="correct-btn" disabled>⚡ 補正実行</button>
+    </div>
+  </div>
+
+  <!-- RIGHT: Output -->
+  <div class="panel">
+    <div class="panel-title">補正後のスライド</div>
+
+    <div class="ratio-row">
+      出力比率:
+      <button class="ratio-btn active" data-ratio="16:9">16:9</button>
+      <button class="ratio-btn" data-ratio="4:3">4:3</button>
+      <button class="ratio-btn" data-ratio="1:1">1:1</button>
+      <button class="ratio-btn" data-ratio="free">フリー</button>
+    </div>
+
+    <div class="quality-row">
+      JPEG品質:
+      <input type="range" id="quality-slider" min="50" max="100" value="92">
+      <span id="quality-val">92%</span>
+    </div>
+
+    <div class="canvas-wrapper">
+      <div id="output-canvas-wrapper">
+        <div class="output-placeholder" id="output-placeholder">
+          <div class="big">✨</div>
+          左パネルで画像を読み込み<br>
+          スライドの4隅を指定して<br>
+          「補正実行」をクリック
+        </div>
+        <canvas id="output-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-success" id="download-btn" disabled>⬇ JPEGでダウンロード</button>
+      <button class="btn" id="copy-btn" disabled>📋 クリップボードにコピー</button>
+    </div>
+  </div>
+</main>
+
+<script>
+// ===== State =====
+let originalImage = null;
+let originalFileName = 'slide'; // base name without extension
+let displayScale = 1;
+let displayOffsetX = 0, displayOffsetY = 0;
+let corners = []; // [{x,y}] in canvas-display coords
+let draggingIndex = -1;
+let dragStartX = 0, dragStartY = 0;
+let selectedRatio = '16:9';
+let candidates = []; // [{tl,tr,br,bl}] in canvas-display coords
+let selectedCandidate = -1;
+
+// ===== DOM refs =====
+const sourceWrapper = document.getElementById('source-wrapper');
+const uploadArea = document.getElementById('upload-area');
+const fileInput = document.getElementById('file-input');
+const sourceContainer = document.getElementById('source-canvas-container');
+const sourceCanvas = document.getElementById('source-canvas');
+const sourceCtx = sourceCanvas.getContext('2d');
+const outputCanvas = document.getElementById('output-canvas');
+const outputCtx = outputCanvas.getContext('2d');
+const outputPlaceholder = document.getElementById('output-placeholder');
+const detectStatus = document.getElementById('detect-status');
+
+const handles = [
+  document.getElementById('handle-tl'),
+  document.getElementById('handle-tr'),
+  document.getElementById('handle-br'),
+  document.getElementById('handle-bl'),
+];
+
+const candEls = [
+  document.getElementById('cand-0'),
+  document.getElementById('cand-1'),
+  document.getElementById('cand-2'),
+];
+
+// ===== File loading =====
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('drag-over'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('drag-over'));
+uploadArea.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadArea.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) loadFile(file);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) loadFile(fileInput.files[0]);
+  fileInput.value = '';
+});
+
+// Also accept drop on wrapper
+sourceWrapper.addEventListener('dragover', e => { e.preventDefault(); });
+sourceWrapper.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) loadFile(file);
+});
+
+function loadFile(file) {
+  // Extract base name without extension
+  originalFileName = file.name.replace(/\.[^/.]+$/, '') || 'slide';
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      originalImage = img;
+      setupSourceCanvas();
+      uploadArea.style.display = 'none';
+      sourceContainer.classList.add('visible');
+      setStep(2);
+      document.getElementById('reset-btn').disabled = false;
+      document.getElementById('detect-btn').disabled = false;
+      document.getElementById('correct-btn').disabled = false;
+      detectStatus.textContent = '🔍 スライド候補を検出中...';
+      setTimeout(() => autoDetect(), 50);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function setupSourceCanvas() {
+  const wrapper = sourceWrapper;
+  const maxW = wrapper.clientWidth - 4;
+  const maxH = wrapper.clientHeight - 4;
+  const scale = Math.min(maxW / originalImage.width, maxH / originalImage.height, 1);
+  const w = Math.round(originalImage.width * scale);
+  const h = Math.round(originalImage.height * scale);
+  sourceCanvas.width = w;
+  sourceCanvas.height = h;
+  displayScale = scale;
+  displayOffsetX = (maxW - w) / 2 + 2;
+  displayOffsetY = (maxH - h) / 2 + 2;
+  sourceCanvas.style.position = 'absolute';
+  sourceCanvas.style.left = displayOffsetX + 'px';
+  sourceCanvas.style.top = displayOffsetY + 'px';
+  sourceCtx.drawImage(originalImage, 0, 0, w, h);
+  // Default corners: full image
+  corners = [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h },
+  ];
+  updateHandles();
+}
+
+// ===== Auto Detection =====
+// Pipeline:
+// 1. Grayscale + Gaussian blur
+// 2. Canny-like edge detection (Sobel + NMS + double threshold)
+// 3. Probabilistic Hough line accumulation
+// 4. Cluster lines into ~4 dominant lines (2 pairs of roughly parallel lines)
+// 5. Intersect pairs to get 4 candidate corners
+// 6. Score by area, aspect ratio, brightness contrast
+function autoDetect() {
+  if (!originalImage) return;
+  hideCandidates();
+  selectedCandidate = -1;
+
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+
+  // Always read from the original image, not the canvas (which may have overlays drawn on it)
+  const offscreen = document.createElement('canvas');
+  offscreen.width = w;
+  offscreen.height = h;
+  const offCtx = offscreen.getContext('2d');
+  offCtx.drawImage(originalImage, 0, 0, w, h);
+  const imgData = offCtx.getImageData(0, 0, w, h);
+  const gray = toGrayscale(imgData);
+  const blurred = gaussianBlur(gray, w, h, 1.5);
+  const { mag, angle } = sobelGradient(blurred, w, h);
+  const nms = nonMaxSuppression(mag, angle, w, h);
+  const edges = doubleThreshold(nms, w, h, 20, 50);
+
+  const quads = findQuadCandidates(edges, gray, w, h);
+
+  if (quads.length === 0) {
+    detectStatus.textContent = '⚠ 候補が見つかりませんでした。手動で調整してください。';
+    const margin = Math.round(Math.min(w, h) * 0.05);
+    corners = [
+      { x: margin,   y: margin },
+      { x: w-margin, y: margin },
+      { x: w-margin, y: h-margin },
+      { x: margin,   y: h-margin },
+    ];
+    drawOverlay();
+    updateHandles();
+    return;
+  }
+
+  candidates = quads.slice(0, 3);
+  detectStatus.textContent = `✅ ${candidates.length}件の候補を検出。クリックして選択してください。`;
+
+  // Render candidate outlines on canvas (drawn as polygons, not CSS rects)
+  drawCandidateOverlays();
+
+  // Also show clickable CSS hit areas (bounding boxes)
+  candidates.forEach((quad, i) => {
+    const el = candEls[i];
+    if (!el) return;
+    const xs = quad.map(p => p.x), ys = quad.map(p => p.y);
+    const left   = Math.min(...xs) + displayOffsetX;
+    const top    = Math.min(...ys) + displayOffsetY;
+    const right  = Math.max(...xs) + displayOffsetX;
+    const bottom = Math.max(...ys) + displayOffsetY;
+    el.style.left   = left + 'px';
+    el.style.top    = top  + 'px';
+    el.style.width  = (right - left) + 'px';
+    el.style.height = (bottom - top) + 'px';
+    el.style.border = 'none';
+    el.style.background = 'transparent';
+    el.style.cursor = 'pointer';
+    el.classList.add('visible');
+    el.onclick = () => selectCandidate(i);
+  });
+
+  selectCandidate(0);
+}
+
+function drawCandidateOverlays() {
+  // Redraw image then draw candidate quads as coloured outlines
+  sourceCtx.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+  sourceCtx.drawImage(originalImage, 0, 0, sourceCanvas.width, sourceCanvas.height);
+
+  const colors = ['rgba(71,200,255,0.9)', 'rgba(255,200,71,0.8)', 'rgba(200,71,255,0.8)'];
+  candidates.forEach((quad, i) => {
+    sourceCtx.strokeStyle = colors[i] || colors[0];
+    sourceCtx.lineWidth = 2;
+    sourceCtx.setLineDash([6, 3]);
+    sourceCtx.beginPath();
+    sourceCtx.moveTo(quad[0].x, quad[0].y);
+    for (let k = 1; k < 4; k++) sourceCtx.lineTo(quad[k].x, quad[k].y);
+    sourceCtx.closePath();
+    sourceCtx.stroke();
+    sourceCtx.setLineDash([]);
+  });
+}
+
+// ---- Image processing helpers ----
+
+function toGrayscale(imgData) {
+  const data = imgData.data;
+  const n = imgData.width * imgData.height;
+  const gray = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    gray[i] = (data[i*4]*77 + data[i*4+1]*150 + data[i*4+2]*29) / 255 / 256;
+  }
+  return gray;
+}
+
+function gaussianBlur(src, w, h, sigma) {
+  const r = Math.ceil(sigma * 2);
+  const size = 2*r+1;
+  const kernel = [];
+  let sum = 0;
+  for (let i = 0; i < size; i++) {
+    const x = i - r;
+    kernel.push(Math.exp(-x*x / (2*sigma*sigma)));
+    sum += kernel[i];
+  }
+  for (let i = 0; i < size; i++) kernel[i] /= sum;
+
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  // horizontal
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let k = 0; k < size; k++) {
+        const xi = Math.max(0, Math.min(w-1, x + k - r));
+        v += src[y*w + xi] * kernel[k];
+      }
+      tmp[y*w+x] = v;
+    }
+  }
+  // vertical
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let k = 0; k < size; k++) {
+        const yi = Math.max(0, Math.min(h-1, y + k - r));
+        v += tmp[yi*w + x] * kernel[k];
+      }
+      out[y*w+x] = v;
+    }
+  }
+  return out;
+}
+
+function sobelGradient(gray, w, h) {
+  const mag = new Float32Array(w * h);
+  const angle = new Float32Array(w * h);
+  for (let y = 1; y < h-1; y++) {
+    for (let x = 1; x < w-1; x++) {
+      const gx = -gray[(y-1)*w+(x-1)] - 2*gray[y*w+(x-1)] - gray[(y+1)*w+(x-1)]
+                 + gray[(y-1)*w+(x+1)] + 2*gray[y*w+(x+1)] + gray[(y+1)*w+(x+1)];
+      const gy = -gray[(y-1)*w+(x-1)] - 2*gray[(y-1)*w+x] - gray[(y-1)*w+(x+1)]
+                 + gray[(y+1)*w+(x-1)] + 2*gray[(y+1)*w+x] + gray[(y+1)*w+(x+1)];
+      mag[y*w+x] = Math.sqrt(gx*gx + gy*gy);
+      angle[y*w+x] = Math.atan2(gy, gx);
+    }
+  }
+  return { mag, angle };
+}
+
+function nonMaxSuppression(mag, angle, w, h) {
+  const out = new Float32Array(w * h);
+  for (let y = 1; y < h-1; y++) {
+    for (let x = 1; x < w-1; x++) {
+      const a = angle[y*w+x];
+      const deg = ((a * 180 / Math.PI) + 180) % 180;
+      let n1, n2;
+      if (deg < 22.5 || deg >= 157.5) { n1 = mag[y*w+x-1]; n2 = mag[y*w+x+1]; }
+      else if (deg < 67.5) { n1 = mag[(y-1)*w+x+1]; n2 = mag[(y+1)*w+x-1]; }
+      else if (deg < 112.5) { n1 = mag[(y-1)*w+x]; n2 = mag[(y+1)*w+x]; }
+      else { n1 = mag[(y-1)*w+x-1]; n2 = mag[(y+1)*w+x+1]; }
+      const m = mag[y*w+x];
+      out[y*w+x] = (m >= n1 && m >= n2) ? m : 0;
+    }
+  }
+  return out;
+}
+
+function doubleThreshold(nms, w, h, lo, hi) {
+  const STRONG = 255, WEAK = 100;
+  const out = new Uint8Array(w * h);
+  // Normalise hi/lo relative to max magnitude
+  let maxM = 0;
+  for (let i = 0; i < w*h; i++) if (nms[i] > maxM) maxM = nms[i];
+  const loT = maxM * (lo/255), hiT = maxM * (hi/255);
+  for (let i = 0; i < w*h; i++) {
+    if (nms[i] >= hiT) out[i] = STRONG;
+    else if (nms[i] >= loT) out[i] = WEAK;
+  }
+  // Hysteresis
+  for (let y = 1; y < h-1; y++) {
+    for (let x = 1; x < w-1; x++) {
+      if (out[y*w+x] !== WEAK) continue;
+      let hasStrong = false;
+      for (let dy = -1; dy <= 1 && !hasStrong; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          if (out[(y+dy)*w+(x+dx)] === STRONG) { hasStrong = true; break; }
+      out[y*w+x] = hasStrong ? STRONG : 0;
+    }
+  }
+  return out;
+}
+
+// ---- Hough-based quad detection ----
+
+function houghLines(edges, w, h) {
+  // Accumulate in (rho, theta) space
+  // theta: 0..179 degrees, rho: -diag..+diag
+  const diag = Math.ceil(Math.sqrt(w*w + h*h));
+  const numTheta = 180;
+  const numRho = diag * 2 + 1;
+  const acc = new Int32Array(numTheta * numRho);
+
+  const cosT = [], sinT = [];
+  for (let t = 0; t < numTheta; t++) {
+    cosT.push(Math.cos(t * Math.PI / numTheta));
+    sinT.push(Math.sin(t * Math.PI / numTheta));
+  }
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!edges[y*w+x]) continue;
+      for (let t = 0; t < numTheta; t++) {
+        const rho = Math.round(x * cosT[t] + y * sinT[t]) + diag;
+        if (rho >= 0 && rho < numRho) acc[t * numRho + rho]++;
+      }
+    }
+  }
+
+  // Find peaks with non-max suppression in accumulator
+  const threshold = Math.max(30, Math.min(w, h) * 0.15);
+  const peaks = [];
+  const suppRadius = 10;
+
+  for (let t = 0; t < numTheta; t++) {
+    for (let r = 0; r < numRho; r++) {
+      const v = acc[t * numRho + r];
+      if (v < threshold) continue;
+      // Check local max
+      let isMax = true;
+      outer: for (let dt = -suppRadius; dt <= suppRadius; dt++) {
+        for (let dr = -suppRadius; dr <= suppRadius; dr++) {
+          const tt = t+dt, rr = r+dr;
+          if (tt < 0 || tt >= numTheta || rr < 0 || rr >= numRho) continue;
+          if (acc[tt*numRho+rr] > v) { isMax = false; break outer; }
+        }
+      }
+      if (isMax) {
+        peaks.push({ theta: t * Math.PI / numTheta, rho: r - diag, votes: v });
+      }
+    }
+  }
+
+  peaks.sort((a, b) => b.votes - a.votes);
+  return peaks.slice(0, 40);
+}
+
+function lineIntersection(l1, l2) {
+  // Each line: rho = x cos(theta) + y sin(theta)
+  const { theta: t1, rho: r1 } = l1, { theta: t2, rho: r2 } = l2;
+  const ct1 = Math.cos(t1), st1 = Math.sin(t1);
+  const ct2 = Math.cos(t2), st2 = Math.sin(t2);
+  const det = ct1*st2 - ct2*st1;
+  if (Math.abs(det) < 1e-6) return null;
+  const x = (r1*st2 - r2*st1) / det;
+  const y = (r2*ct1 - r1*ct2) / det;
+  return { x, y };
+}
+
+function angleDiff(a, b) {
+  // Angular difference in [0, pi)
+  let d = Math.abs(a - b) % Math.PI;
+  if (d > Math.PI/2) d = Math.PI - d;
+  return d;
+}
+
+function findQuadCandidates(edges, gray, w, h) {
+  const lines = houghLines(edges, w, h);
+  if (lines.length < 4) return [];
+
+  // Cluster lines into 2 orientation groups (roughly perpendicular pairs)
+  // Strategy: greedily pair lines with similar angle, then find cross-pairs
+  const PAR_THRESH = 15 * Math.PI / 180; // 15 deg tolerance for "parallel"
+  const PERP_THRESH = 20 * Math.PI / 180; // tolerance from 90deg for "perpendicular"
+
+  // Find all quads: choose 2 lines from group A × 2 lines from group B
+  const quads = [];
+  const n = Math.min(lines.length, 20);
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i+1; j < n; j++) {
+      // Lines i,j should be roughly parallel
+      if (angleDiff(lines[i].theta, lines[j].theta) > PAR_THRESH) continue;
+      for (let k = 0; k < n; k++) {
+        // Line k should be roughly perpendicular to i
+        if (angleDiff(lines[i].theta, lines[k].theta) < (Math.PI/2 - PERP_THRESH)) continue;
+        if (angleDiff(lines[i].theta, lines[k].theta) > (Math.PI/2 + PERP_THRESH)) continue;
+        for (let l = k+1; l < n; l++) {
+          if (angleDiff(lines[k].theta, lines[l].theta) > PAR_THRESH) continue;
+
+          // Intersect pairs to get 4 corners
+          const p0 = lineIntersection(lines[i], lines[k]);
+          const p1 = lineIntersection(lines[i], lines[l]);
+          const p2 = lineIntersection(lines[j], lines[l]);
+          const p3 = lineIntersection(lines[j], lines[k]);
+          if (!p0||!p1||!p2||!p3) continue;
+
+          // All corners must be within reasonable bounds (with margin)
+          const margin = -Math.min(w,h)*0.3;
+          const pts = [p0,p1,p2,p3];
+          if (pts.some(p => p.x < margin || p.x > w-margin || p.y < margin || p.y > h-margin)) continue;
+
+          // Sort into tl, tr, br, bl order
+          const sorted = sortCorners(pts);
+          if (!sorted) continue;
+
+          // Score the quad
+          const score = scoreQuad(sorted, gray, w, h);
+          if (score > 0) quads.push({ corners: sorted, score });
+        }
+      }
+    }
+  }
+
+  if (quads.length === 0) return [];
+
+  // Deduplicate: suppress quads whose corners are too similar to an existing one
+  quads.sort((a, b) => b.score - a.score);
+  const filtered = [];
+  for (const q of quads) {
+    let dup = false;
+    for (const f of filtered) {
+      if (quadSimilarity(q.corners, f.corners) > 0.7) { dup = true; break; }
+    }
+    if (!dup) filtered.push(q);
+    if (filtered.length >= 3) break;
+  }
+
+  return filtered.map(q => q.corners);
+}
+
+function sortCorners(pts) {
+  // Sort to [tl, tr, br, bl] using centroid
+  const cx = pts.reduce((s,p) => s+p.x, 0) / 4;
+  const cy = pts.reduce((s,p) => s+p.y, 0) / 4;
+  const withAngle = pts.map(p => ({ ...p, a: Math.atan2(p.y-cy, p.x-cx) }));
+  withAngle.sort((a,b) => a.a - b.a);
+  // After angle-sort: right-bottom, right-top, left-top, left-bottom roughly
+  // Re-map to tl, tr, br, bl
+  const byY = [...withAngle].sort((a,b) => a.y - b.y);
+  const top2 = byY.slice(0,2).sort((a,b) => a.x - b.x);
+  const bot2 = byY.slice(2,4).sort((a,b) => a.x - b.x);
+  return [top2[0], top2[1], bot2[1], bot2[0]];
+}
+
+function scoreQuad(pts, gray, w, h) {
+  // Area check
+  const area = polygonArea(pts);
+  const imgArea = w * h;
+  if (area < imgArea * 0.03) return 0;
+  if (area > imgArea * 0.99) return 0;
+  const areaScore = Math.min(area / (imgArea * 0.6), 1);
+
+  // Aspect ratio: prefer 16:9, 4:3
+  const wEst = (Math.hypot(pts[1].x-pts[0].x, pts[1].y-pts[0].y) + Math.hypot(pts[2].x-pts[3].x, pts[2].y-pts[3].y)) / 2;
+  const hEst = (Math.hypot(pts[3].x-pts[0].x, pts[3].y-pts[0].y) + Math.hypot(pts[2].x-pts[1].x, pts[2].y-pts[1].y)) / 2;
+  if (hEst < 1) return 0;
+  const ar = wEst / hEst;
+  const arScore = Math.max(
+    1 - Math.abs(ar - 16/9) * 0.6,
+    1 - Math.abs(ar - 4/3) * 0.8,
+    0.2
+  );
+
+  // Sample interior brightness: use a grid of points inside the quad (bilinear interp)
+  const cx = pts.reduce((s,p)=>s+p.x,0)/4;
+  const cy = pts.reduce((s,p)=>s+p.y,0)/4;
+  const interiorSamples = [];
+  const gridN = 20;
+  for (let gi = 1; gi < gridN; gi++) {
+    for (let gj = 1; gj < gridN; gj++) {
+      const t = gi/gridN, u = gj/gridN;
+      // Bilinear interpolation within quad (tl,tr,br,bl)
+      const px = Math.round(
+        pts[0].x*(1-t)*(1-u) + pts[1].x*t*(1-u) + pts[2].x*t*u + pts[3].x*(1-t)*u
+      );
+      const py = Math.round(
+        pts[0].y*(1-t)*(1-u) + pts[1].y*t*(1-u) + pts[2].y*t*u + pts[3].y*(1-t)*u
+      );
+      if (px >= 0 && px < w && py >= 0 && py < h) {
+        interiorSamples.push(gray[py*w+px]);
+      }
+    }
+  }
+  const interiorMean = interiorSamples.length > 0
+    ? interiorSamples.reduce((a,b)=>a+b,0) / interiorSamples.length : 0;
+
+  // Sample exterior brightness: points just outside each edge midpoint
+  const exteriorSamples = [];
+  const edgeMidOutward = (pA, pB, outDir, dist) => {
+    const mx = Math.round((pA.x+pB.x)/2 + outDir.x*dist);
+    const my = Math.round((pA.y+pB.y)/2 + outDir.y*dist);
+    if (mx >= 0 && mx < w && my >= 0 && my < h) exteriorSamples.push(gray[my*w+mx]);
+  };
+  const outerDist = Math.max(8, Math.min(w,h) * 0.04);
+  // Normals pointing outward from each edge (rough estimate using centroid direction)
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i], b = pts[(i+1)%4];
+    const mx = (a.x+b.x)/2, my = (a.y+b.y)/2;
+    const outX = mx - cx, outY = my - cy;
+    const len = Math.hypot(outX, outY) || 1;
+    edgeMidOutward(a, b, { x: outX/len, y: outY/len }, outerDist);
+    // Also sample further out
+    edgeMidOutward(a, b, { x: outX/len, y: outY/len }, outerDist * 2.5);
+  }
+  const exteriorMean = exteriorSamples.length > 0
+    ? exteriorSamples.reduce((a,b)=>a+b,0) / exteriorSamples.length : 0;
+
+  // Contrast: interior should be brighter than exterior
+  // contrastScore in [0,1]: 1 when interior is much brighter
+  const contrast = interiorMean - exteriorMean; // in [0,1] range (gray is Float32)
+  const contrastScore = Math.max(0, Math.min(1, contrast * 4 + 0.3));
+
+  // Combine: weight contrast heavily
+  return areaScore * arScore * (0.2 + 0.8 * contrastScore);
+}
+
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const j = (i+1) % pts.length;
+    a += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+  }
+  return Math.abs(a) / 2;
+}
+
+function quadSimilarity(a, b) {
+  // Average normalised corner distance
+  let d = 0;
+  for (let i = 0; i < 4; i++) {
+    d += Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y);
+  }
+  return 1 - Math.min(1, d / 200);
+}
+
+function selectCandidate(i) {
+  selectedCandidate = i;
+  candEls.forEach((el, idx) => {
+    el.classList.toggle('selected', idx === i);
+  });
+  corners = candidates[i].map(p => ({ x: p.x, y: p.y }));
+  drawOverlay();
+  updateHandles();
+}
+
+function hideCandidates() {
+  candEls.forEach(el => {
+    el.classList.remove('visible', 'selected');
+  });
+}
+
+// ===== Overlay drawing =====
+function drawOverlay() {
+  if (!originalImage) return;
+  sourceCtx.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+  sourceCtx.drawImage(originalImage, 0, 0, sourceCanvas.width, sourceCanvas.height);
+
+  // Dim outside
+  sourceCtx.save();
+  sourceCtx.fillStyle = 'rgba(0,0,0,0.5)';
+  sourceCtx.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+  sourceCtx.globalCompositeOperation = 'destination-out';
+  sourceCtx.beginPath();
+  sourceCtx.moveTo(corners[0].x, corners[0].y);
+  for (let i = 1; i < 4; i++) sourceCtx.lineTo(corners[i].x, corners[i].y);
+  sourceCtx.closePath();
+  sourceCtx.fill();
+  sourceCtx.restore();
+
+  // Outline
+  sourceCtx.strokeStyle = '#e8ff47';
+  sourceCtx.lineWidth = 2;
+  sourceCtx.setLineDash([6, 3]);
+  sourceCtx.beginPath();
+  sourceCtx.moveTo(corners[0].x, corners[0].y);
+  for (let i = 1; i < 4; i++) sourceCtx.lineTo(corners[i].x, corners[i].y);
+  sourceCtx.closePath();
+  sourceCtx.stroke();
+  sourceCtx.setLineDash([]);
+
+  // Diagonal helpers
+  sourceCtx.strokeStyle = 'rgba(232,255,71,0.25)';
+  sourceCtx.lineWidth = 1;
+  [[corners[0],corners[2]],[corners[1],corners[3]]].forEach(([a,b]) => {
+    sourceCtx.beginPath();
+    sourceCtx.moveTo(a.x, a.y);
+    sourceCtx.lineTo(b.x, b.y);
+    sourceCtx.stroke();
+  });
+}
+
+// ===== Handles =====
+function updateHandles() {
+  handles.forEach((h, i) => {
+    h.classList.add('visible');
+    h.style.left = (displayOffsetX + corners[i].x) + 'px';
+    h.style.top = (displayOffsetY + corners[i].y) + 'px';
+  });
+}
+
+handles.forEach((h, i) => {
+  h.addEventListener('mousedown', e => {
+    e.preventDefault();
+    draggingIndex = i;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    h.classList.add('dragging');
+    hideCandidates();
+    selectedCandidate = -1;
+  });
+});
+
+document.addEventListener('mousemove', e => {
+  if (draggingIndex < 0) return;
+  const rect = sourceWrapper.getBoundingClientRect();
+  const x = e.clientX - rect.left - displayOffsetX;
+  const y = e.clientY - rect.top - displayOffsetY;
+  corners[draggingIndex] = {
+    x: Math.max(0, Math.min(sourceCanvas.width, x)),
+    y: Math.max(0, Math.min(sourceCanvas.height, y)),
+  };
+  drawOverlay();
+  updateHandles();
+});
+
+document.addEventListener('mouseup', () => {
+  if (draggingIndex >= 0) {
+    handles[draggingIndex].classList.remove('dragging');
+    draggingIndex = -1;
+  }
+});
+
+// Touch support
+handles.forEach((h, i) => {
+  h.addEventListener('touchstart', e => {
+    e.preventDefault();
+    draggingIndex = i;
+    h.classList.add('dragging');
+    hideCandidates();
+    selectedCandidate = -1;
+  }, { passive: false });
+});
+document.addEventListener('touchmove', e => {
+  if (draggingIndex < 0) return;
+  e.preventDefault();
+  const touch = e.touches[0];
+  const rect = sourceWrapper.getBoundingClientRect();
+  const x = touch.clientX - rect.left - displayOffsetX;
+  const y = touch.clientY - rect.top - displayOffsetY;
+  corners[draggingIndex] = {
+    x: Math.max(0, Math.min(sourceCanvas.width, x)),
+    y: Math.max(0, Math.min(sourceCanvas.height, y)),
+  };
+  drawOverlay();
+  updateHandles();
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (draggingIndex >= 0) {
+    handles[draggingIndex].classList.remove('dragging');
+    draggingIndex = -1;
+  }
+});
+
+// ===== Ratio buttons =====
+document.querySelectorAll('.ratio-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.ratio-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedRatio = btn.dataset.ratio;
+  });
+});
+
+// ===== Quality slider =====
+const qualitySlider = document.getElementById('quality-slider');
+const qualityVal = document.getElementById('quality-val');
+qualitySlider.addEventListener('input', () => {
+  qualityVal.textContent = qualitySlider.value + '%';
+});
+
+// ===== Detect button =====
+document.getElementById('detect-btn').addEventListener('click', () => {
+  detectStatus.textContent = '🔍 再検出中...';
+  setTimeout(() => autoDetect(), 20);
+});
+
+// ===== Reset button =====
+document.getElementById('reset-btn').addEventListener('click', () => {
+  uploadArea.style.display = '';
+  sourceContainer.classList.remove('visible');
+  hideCandidates();
+  handles.forEach(h => h.classList.remove('visible'));
+  outputCanvas.classList.remove('visible');
+  outputPlaceholder.style.display = '';
+  originalImage = null;
+  corners = [];
+  candidates = [];
+  detectStatus.textContent = '';
+  document.getElementById('reset-btn').disabled = true;
+  document.getElementById('detect-btn').disabled = true;
+  document.getElementById('correct-btn').disabled = true;
+  document.getElementById('download-btn').disabled = true;
+  document.getElementById('copy-btn').disabled = true;
+  setStep(1);
+});
+
+// ===== Perspective correction =====
+document.getElementById('correct-btn').addEventListener('click', () => {
+  applyCorrection();
+  setStep(3);
+});
+
+function applyCorrection() {
+  // Scale corners back to original image coords
+  const sc = corners.map(c => ({
+    x: c.x / displayScale,
+    y: c.y / displayScale,
+  }));
+
+  // Determine output size
+  const w1 = Math.hypot(sc[1].x - sc[0].x, sc[1].y - sc[0].y);
+  const w2 = Math.hypot(sc[2].x - sc[3].x, sc[2].y - sc[3].y);
+  const h1 = Math.hypot(sc[3].x - sc[0].x, sc[3].y - sc[0].y);
+  const h2 = Math.hypot(sc[2].x - sc[1].x, sc[2].y - sc[1].y);
+  let outW = Math.round(Math.max(w1, w2));
+  let outH = Math.round(Math.max(h1, h2));
+
+  if (selectedRatio !== 'free') {
+    const [rw, rh] = selectedRatio.split(':').map(Number);
+    const targetAR = rw / rh;
+    const currentAR = outW / outH;
+    if (currentAR > targetAR) outH = Math.round(outW / targetAR);
+    else outW = Math.round(outH * targetAR);
+  }
+
+  outW = Math.max(outW, 400);
+  outH = Math.max(outH, 200);
+
+  outputCanvas.width = outW;
+  outputCanvas.height = outH;
+
+  // Compute H: output rect -> source image (direct, no inversion needed)
+  const dstPts = [[0,0],[outW,0],[outW,outH],[0,outH]];
+  const srcPts = sc.map(c => [c.x, c.y]);
+  // H maps dst -> src
+  const Hinv = computeHomography(dstPts, srcPts);
+  if (!Hinv) return;
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = originalImage.width;
+  offscreen.height = originalImage.height;
+  const offCtx = offscreen.getContext('2d');
+  offCtx.drawImage(originalImage, 0, 0);
+  const srcData = offCtx.getImageData(0, 0, originalImage.width, originalImage.height);
+  const dstData = outputCtx.createImageData(outW, outH);
+  const imgW = originalImage.width, imgH = originalImage.height;
+
+  for (let y = 0; y < outH; y++) {
+    for (let x = 0; x < outW; x++) {
+      const [sx, sy] = applyHomography(Hinv, x, y);
+      if (sx < 0 || sy < 0 || sx >= imgW-1 || sy >= imgH-1) continue;
+      // Bilinear interpolation
+      const x0 = Math.floor(sx), y0 = Math.floor(sy);
+      const x1 = x0+1, y1 = y0+1;
+      const fx = sx - x0, fy = sy - y0;
+      const idx = (y*outW+x)*4;
+      for (let c = 0; c < 3; c++) {
+        const v00 = srcData.data[(y0*imgW+x0)*4+c];
+        const v10 = srcData.data[(y0*imgW+x1)*4+c];
+        const v01 = srcData.data[(y1*imgW+x0)*4+c];
+        const v11 = srcData.data[(y1*imgW+x1)*4+c];
+        dstData.data[idx+c] = Math.round(
+          v00*(1-fx)*(1-fy) + v10*fx*(1-fy) + v01*(1-fx)*fy + v11*fx*fy
+        );
+      }
+      dstData.data[idx+3] = 255;
+    }
+  }
+  outputCtx.putImageData(dstData, 0, 0);
+  outputCanvas.classList.add('visible');
+  outputPlaceholder.style.display = 'none';
+  document.getElementById('download-btn').disabled = false;
+  document.getElementById('copy-btn').disabled = false;
+}
+
+// ===== Homography math =====
+// DLT: find H (3x3) such that [u,v,1]~H*[x,y,1] for 4 point pairs.
+// For each pair (x,y)->(u,v), two rows:
+//   [-x, -y, -1,  0,  0,  0,  u*x,  u*y,  u ]
+//   [ 0,  0,  0, -x, -y, -1,  v*x,  v*y,  v ]
+// This gives A*h=0 with h9=1, equivalent to 8x8 linear system.
+function computeHomography(srcPts, dstPts) {
+  const A = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = srcPts[i];
+    const [u, v] = dstPts[i];
+    A.push([-x, -y, -1,  0,  0,  0,  u*x,  u*y,  u]);
+    A.push([ 0,  0,  0, -x, -y, -1,  v*x,  v*y,  v]);
+  }
+  const h = solveLinear8(A);
+  if (!h) return null;
+  return [[h[0],h[1],h[2]], [h[3],h[4],h[5]], [h[6],h[7],1]];
+}
+
+function solveLinear8(rows) {
+  // rows: 8 rows, each with 9 elements [a0..a7, b]
+  // Solve A*x = b  where last col is RHS (the -u, -v terms make it b = -last_col)
+  // We already have A*h - b = 0 form, so treat last col as RHS directly
+  const n = 8;
+  const M = rows.map(r => {
+    const row = r.slice(0, n);
+    row.push(-r[n]); // move last col to RHS with sign flip
+    return row;
+  });
+
+  for (let col = 0; col < n; col++) {
+    let maxRow = col;
+    for (let row = col+1; row < n; row++) {
+      if (Math.abs(M[row][col]) > Math.abs(M[maxRow][col])) maxRow = row;
+    }
+    [M[col], M[maxRow]] = [M[maxRow], M[col]];
+    if (Math.abs(M[col][col]) < 1e-10) return null;
+    const pivot = M[col][col];
+    for (let j = col; j <= n; j++) M[col][j] /= pivot;
+    for (let row = 0; row < n; row++) {
+      if (row === col) continue;
+      const factor = M[row][col];
+      for (let j = col; j <= n; j++) M[row][j] -= factor * M[col][j];
+    }
+  }
+  return M.map(r => r[n]);
+}
+
+function applyHomography(H, x, y) {
+  const [[a,b,c],[d,e,f],[g,h,k]] = H;
+  const w = g*x + h*y + k;
+  if (Math.abs(w) < 1e-10) return [0, 0];
+  return [(a*x + b*y + c)/w, (d*x + e*y + f)/w];
+}
+
+// ===== Download (JPEG) with folder selection =====
+let lastFileHandle = null; // remembers the last saved file (used to reopen same folder)
+
+document.getElementById('download-btn').addEventListener('click', async () => {
+  const quality = parseInt(qualitySlider.value) / 100;
+  const fileName = originalFileName + '_corrected.jpg';
+
+  // File System Access API (Chrome/Edge) — supports folder memory
+  if (window.showSaveFilePicker) {
+    try {
+      const opts = {
+        suggestedName: fileName,
+        types: [{ description: 'JPEG Image', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }],
+      };
+      // startIn に前回のファイルハンドルを渡すと同じフォルダーが開く
+      if (lastFileHandle) opts.startIn = lastFileHandle;
+
+      const fileHandle = await window.showSaveFilePicker(opts);
+      lastFileHandle = fileHandle; // 今回のハンドルを記憶
+
+      const blob = await new Promise(res => outputCanvas.toBlob(res, 'image/jpeg', quality));
+      const writable = await fileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+
+      const btn = document.getElementById('download-btn');
+      const orig = btn.textContent;
+      btn.textContent = '✅ 保存完了!';
+      setTimeout(() => btn.textContent = orig, 1800);
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return; // user cancelled — do nothing
+      // Other error: fall through to legacy download
+    }
+  }
+
+  // Fallback for Firefox / Safari
+  const link = document.createElement('a');
+  link.download = fileName;
+  link.href = outputCanvas.toDataURL('image/jpeg', quality);
+  link.click();
+});
+
+// ===== Copy to clipboard =====
+document.getElementById('copy-btn').addEventListener('click', async () => {
+  try {
+    const quality = parseInt(qualitySlider.value) / 100;
+    outputCanvas.toBlob(async blob => {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      const btn = document.getElementById('copy-btn');
+      const orig = btn.textContent;
+      btn.textContent = '✅ コピー完了!';
+      setTimeout(() => btn.textContent = orig, 1800);
+    }, 'image/png');
+  } catch(e) {
+    alert('クリップボードへのコピーに失敗しました。');
+  }
+});
+
+// ===== Step indicator =====
+function setStep(n) {
+  document.getElementById('step1').className = 'step' + (n > 1 ? ' done' : n === 1 ? ' active' : '');
+  document.getElementById('step2').className = 'step' + (n > 2 ? ' done' : n === 2 ? ' active' : '');
+  document.getElementById('step3').className = 'step' + (n === 3 ? ' done' : '');
+}
+</script>
+</body>
+</html>
