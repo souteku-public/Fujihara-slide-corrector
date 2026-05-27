@@ -231,12 +231,10 @@ def main():
         min_scene_len_sec=args.min_scene
     )
 
-    if not cut_timestamps:
-        print("\n⚠  カット替わりが検出されませんでした。")
-        print("   --threshold の値を下げてみてください（例: -t 15.0）")
-        sys.exit(0)
+    # 先頭フレーム（冒頭）を必ず追加（カット検出と同じ扱い：0秒をカットとみなす）
+    cut_timestamps = [0.0] + cut_timestamps
 
-    print(f"\n✓ {len(cut_timestamps)} 個のカットを検出しました")
+    print(f"\n✓ {len(cut_timestamps) - 1} 個のカットを検出しました（冒頭を含め計 {len(cut_timestamps)} シーン）")
 
     # ② フレームキャプチャー
     saved_files = capture_frames(
